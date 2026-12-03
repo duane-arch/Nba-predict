@@ -651,15 +651,53 @@ function upCard(g, M, picks) {
     <div class="line">${l3}</div>${abLine}${sbLine}${bt.html}</div>`;
 }
 
+// ---------- Suivi réel : les prévisions sont enregistrées avant le match, puis notées une fois le match joué ----------
+const FWD_LS = 'nbaPredict.fwd';
+let fwd = (() => { try { const v = JSON.parse(localStorage.getItem(FWD_LS)); if (v && v.items) return v; } catch (e) {} return { start: new Date().toISOString(), items: {} }; })();
+const saveFwd = () => { try { localStorage.setItem(FWD_LS, JSON.stringify(fwd)); } catch (e) {} };
+const FWD_CATS = [['win', 'Vainqueur ≥ ' + Math.round(SAFE_WIN * 100) + ' %'], ['over', 'Over « sûr »'], ['under', 'Under « sûr »'], ['hcp', 'Handicap « sûr »'], ...COMBO_T.map((t) => ['c' + Math.round(t * 100), 'Combinés ≥ ' + Math.round(t * 100) + ' %'])];
+function logFwd(g, c, cands, M) {
+  const list = [];
+  for (const s of safeBets(c.H, c.A, c.ph, c.margin, c.tot, M.sigT, M.sigM)) {
+    if (s.kind === 'win') list.push({ k: 'win', p: s.p, legs: [{ type: 'win', side: s.side }] });
+    else if (s.kind === 'hcp') list.push({ k: 'hcp', p: s.p, legs: [{ type: 'hcp', side: s.side, line: s.L }] });
+    else list.push({ k: s.kind, p: s.p, legs: [{ type: s.kind, line: s.L }] });
+  }
+  for (const t of COMBO_T) { const b = comboPick(cands, t); if (b) list.push({ k: 'c' + Math.round(t * 100), p: b.p, legs: b.legs }); }
+  fwd.items[g.id] = { tip: g.t, snap: Date.now(), list };
+}
+function fwdStats() {
+  const st = {}; FWD_CATS.forEach(([k]) => { st[k] = [0, 0, 0]; }); let pend = 0, done = 0;
+  for (const id in fwd.items) {
+    const it = fwd.items[id];
+    if (Date.parse(it.tip) > Date.now() || !db.games[id]) { if (Date.parse(it.tip) > Date.now()) pend++; continue; }
+    done++;
+    for (const e of it.list) {
+      const rs = e.legs.map((l) => legResult({ ...l, gid: id }));
+      if (rs.includes(null) || !st[e.k] || (rs.includes('push') && !rs.includes('lost'))) continue;
+      st[e.k][0]++; st[e.k][1] += rs.includes('lost') ? 0 : 1; st[e.k][2] += e.p;
+    }
+  }
+  return { st, pend, done };
+}
+function renderFwd() {
+  const { st, pend, done } = fwdStats(), since = new Date(fwd.start).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  const tl = FWD_CATS.filter(([k]) => st[k][0]).map(([k, lab]) => { const s = st[k]; return [Math.round(s[1] / s[0] * 100) + ' %', `${lab} : réussite réelle (annoncé ${Math.round(s[2] / s[0] * 100)} %, ${s[0]} paris)`]; });
+  tl.push([String(done), `matchs notés depuis le ${since}, ${pend} en attente. L'appli enregistre ses prévisions à chaque ouverture avant le match : ouvre-la avant les matchs pour qu'ils comptent.`]);
+  $('#fwd').innerHTML = tl.map(([b, s]) => `<div class="stat"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+}
 function renderCombos(M) {
   const box = $('#combos'), now = Date.now();
   const list = db.upcoming.filter((g) => !g.live && Date.parse(g.t) > now);
   const t = COMBO_T[view.comboK], rows = [];
   for (const g of list) {
     const H = T(g.h), A = T(g.a), day = dayKey(g.t), ph = M.winP(g.h, g.a, day), pt = predictTot(M, g.h, g.a), c = { H, A, ph, margin: M.marginOf(ph), tot: pt.tot, t: g.t };
-    const b = comboPick(comboScan(c, M.rho || 0, M.sigT, M.sigM), t);
+    const cands = comboScan(c, M.rho || 0, M.sigT, M.sigM); logFwd(g, c, cands, M);
+    const b = comboPick(cands, t);
     if (b) { ctxById[g.id] = c; rows.push({ g, b, ab: { h: H.ab, a: A.ab } }); }
   }
+  for (const id in fwd.items) if (Date.parse(fwd.items[id].tip) < now - 150 * 864e5) delete fwd.items[id];
+  saveFwd();
   rows.sort((x, y) => y.b.p - x.b.p);
   const seg = `<div class="seg" id="comboK" role="group" aria-label="Seuil de probabilité">${COMBO_T.map((v, k) => `<button type="button" data-k="${k}" aria-pressed="${k === view.comboK}">≥ ${Math.round(v * 100)} %</button>`).join('')}</div>`;
   const bk = M.combo && M.combo[view.comboK], past = bk && bk[0] ? `Sur les ${bk[0]} derniers matchs joués, ces combinés sont passés ${Math.round(bk[1] / bk[0] * 100)} % du temps (annoncé ${Math.round(bk[2] / bk[0] * 100)} %).` : '';
@@ -750,6 +788,7 @@ function renderModel(M) {
     [pc(sf.under), `Under à la ligne « sûre » : réussite réelle (annoncé ${an(sf.under)} %, ${sf.under[0]} matchs)`],
     [pc(sf.hcp), `Handicap « sûr » du favori : réussite réelle (annoncé ${an(sf.hcp)} %, ${sf.hcp[0]} matchs)`],
   ].concat((M.combo || []).map((s, k) => (s[0] ? [Math.round(s[1] / s[0] * 100) + ' %', `Combinés suggérés ≥ ${Math.round(COMBO_T[k] * 100)} % : réussite réelle (annoncé ${Math.round(s[2] / s[0] * 100)} %, ${s[0]} matchs)`] : null)).filter(Boolean)).map(tile).join('') + `<div class="stat"><b>${fr(M.sigT, 1)} / ${fr(M.sigM, 1)}</b><span>Écart typique sur le total / sur la marge (points) : plus il est bas, plus les paris sûrs sont proches</span></div>`;
+  renderFwd();
   const bins = [[0.5, 0.6], [0.6, 0.7], [0.7, 0.8], [0.8, 1.01]];
   const rows = bins.map(([lo, hi]) => {
     const B = L.filter((x) => Math.max(x.p, 1 - x.p) >= lo && Math.max(x.p, 1 - x.p) < hi);
