@@ -680,7 +680,7 @@ function upCard(g, M, picks) {
 }
 
 // ---------- Suivi réel : les prévisions sont enregistrées avant le match, puis notées une fois le match joué ----------
-const APP_V = '4.13';
+const APP_V = '4.14';
 const FWD_LS = 'nbaPredict.fwd';
 let fwd = (() => { try { const v = JSON.parse(localStorage.getItem(FWD_LS)); if (v && v.items) return v; } catch (e) {} return { start: new Date().toISOString(), items: {} }; })();
 const saveFwd = () => { try { localStorage.setItem(FWD_LS, JSON.stringify(fwd)); } catch (e) {} };
@@ -1080,7 +1080,27 @@ function betHtml(b) {
   const res = b.manual && b.status === 'open' ? `<div class="resbtns"><span>Résultat :</span><button type="button" data-res="won" data-id="${b.id}">Gagné</button><button type="button" data-res="lost" data-id="${b.id}">Perdu</button><button type="button" data-res="void" data-id="${b.id}">Remboursé</button></div>` : '';
   return `<div class="bet"><div class="bh"><b>${kind} · ${b.odds > 1 ? 'cote ' + fr(b.odds, 2) : 'cote inconnue'} · mise ${fr(b.stake, 2)} €</b><span class="${cls}">${st}${b.pnl ? ' ' + signed(b.pnl, 2) + ' €' : ''}</span></div>${legs}<div class="line">${b.p > 0 ? `Probabilité estimée ${(b.p * 100).toFixed(0)} % · ` : 'Saisi à la main · '}${when}</div>${res}<button type="button" class="del" data-del="${b.id}">Supprimer</button></div>`;
 }
+function journalGroups() {
+  const done = journal.bets.filter((b) => b.status === 'won' || b.status === 'lost');
+  const kindOf = (b) => b.kind || (b.legs && b.legs.length > 1 ? 'combo' : 'single');
+  const G = [
+    ['Par type', [['Simples', (b) => kindOf(b) === 'single'], ['Combinés', (b) => kindOf(b) === 'combo']]],
+    ['Par cote', [['Moins de 1,50', (b) => b.odds > 1 && b.odds < 1.5], ['De 1,50 à 2', (b) => b.odds >= 1.5 && b.odds < 2], ['De 2 à 3', (b) => b.odds >= 2 && b.odds < 3], ['3 et plus', (b) => b.odds >= 3]]],
+    ['Par origine', [["Composés dans l'appli", (b) => !b.manual], ['Importés ou saisis', (b) => !!b.manual]]],
+    ['Par pari (tickets de l\'appli)', [['Contient une victoire', (b) => (b.legs || []).some((l) => l.type === 'win')], ['Contient un handicap', (b) => (b.legs || []).some((l) => l.type === 'hcp')], ['Contient un Over', (b) => (b.legs || []).some((l) => l.type === 'over')], ['Contient un Under', (b) => (b.legs || []).some((l) => l.type === 'under')]]],
+  ];
+  const row = (lab, f) => {
+    const s = done.filter(f); if (!s.length) return '';
+    const w = s.filter((b) => b.status === 'won').length, st = s.reduce((x, b) => x + b.stake, 0), net = s.reduce((x, b) => x + (b.pnl || 0), 0);
+    const od = s.filter((b) => b.odds > 1), need = od.length ? Math.round(100 / (od.reduce((x, b) => x + b.odds, 0) / od.length)) : null;
+    return `<tr><td>${esc(lab)}</td><td class="n">${w}/${s.length}</td><td class="n">${Math.round(w / s.length * 100)} %</td><td class="n">${need === null ? '–' : need + ' %'}</td><td class="n ${net >= 0 ? 'ok' : 'ko'}">${signed(net, 2)} €</td></tr>`;
+  };
+  const body = G.map(([t, rs]) => { const r = rs.map(([l, f]) => row(l, f)).join(''); return r ? `<tr><th colspan="5" class="grph">${esc(t)}</th></tr>${r}` : ''; }).join('');
+  $('#jgroups').innerHTML = done.length ? `<summary>Statistiques par type de pari</summary><div class="scroll"><table><tr><th></th><th class="n">Gagnés</th><th class="n">Réussite</th><th class="n">Seuil</th><th class="n">Net</th></tr>${body}</table></div><p class="note">« Seuil » est la réussite minimale pour ne pas perdre d'argent avec tes cotes moyennes (1 divisé par la cote). Tant que « Réussite » est au-dessus, le type de pari rapporte. Avec moins de 30 paris par ligne, ça reste du hasard : ne tire pas de conclusion trop vite.</p>` : '';
+  $('#jgroups').hidden = !done.length;
+}
 function renderJournal() {
+  journalGroups();
   const s = journalStats(), tile = ([b, t]) => `<div class="stat"><b>${esc(b)}</b><span>${esc(t)}</span></div>`;
   $('#jstats').innerHTML = [
     [fr(s.bank, 2) + ' €', 'Bankroll disponible (mises en cours déduites)'],

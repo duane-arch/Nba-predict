@@ -133,6 +133,11 @@ body.tk{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
 .pk+.pk{border-top:1px solid var(--line)}
 .pk span{display:block;color:var(--mut);font-size:12px;font-weight:400}
 .pk>div:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.grph{color:var(--acc);font-size:12px;text-transform:uppercase;letter-spacing:.06em;padding-top:12px}
+#jgroups{margin-top:14px}
+#jgroups table{font-size:13px}
+#jgroups td.n,#jgroups th.n{white-space:nowrap;padding-left:6px}
+#jgroups table td:first-child{min-width:0}
 .ocr{margin:2px 0 6px}
 .filebtn{display:flex;align-items:center;justify-content:center;cursor:pointer;margin-top:0}
 .oc{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;background:var(--bg)}
@@ -208,6 +213,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top
       <button type="button" class="more pri" id="jfAdd">Ajouter à la bankroll</button>
       <div class="note" id="jfMsg"></div>
     </details>
+    <details id="jgroups" class="addbet" hidden></details>
     <div id="jopen"></div>
     <div id="jhist"></div>
     <p class="note">Les paris sont suivis et gagnés ou perdus automatiquement avec les résultats ESPN. Tout reste enregistré sur ce téléphone.</p>
