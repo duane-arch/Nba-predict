@@ -126,6 +126,7 @@ button.chip[aria-pressed="true"]{background:var(--ok);color:#06150e;border-color
 body.tk{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
 .jst{margin:14px 0 4px}
 .addbet{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 14px 14px;margin:14px 0 4px}
+.addbet.imp{padding:14px}
 .addbet summary{min-height:48px;display:flex;align-items:center;font-weight:700;color:var(--acc);cursor:pointer;list-style:none}
 .addbet summary::-webkit-details-marker{display:none}
 .ab-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
@@ -147,6 +148,17 @@ body.tk{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
 #jgroups table{font-size:13px}
 #jgroups td.n,#jgroups th.n{white-space:nowrap;padding-left:6px}
 #jgroups table td:first-child{min-width:0}
+details.mdet{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 14px;margin:12px 0}
+details.mdet[open]{padding-bottom:12px}
+details.addbet:not([open]){padding-bottom:0}
+details.addbet:not(.imp):not(#jgroups) summary{justify-content:space-between}
+details.addbet summary::after{content:"▾";color:var(--mut);font-weight:400}
+details.addbet[open] summary::after{content:"▴"}
+details.mdet summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:700;cursor:pointer;list-style:none}
+details.mdet summary::-webkit-details-marker{display:none}
+details.mdet summary::after{content:"▾";color:var(--mut)}
+details.mdet[open] summary::after{content:"▴"}
+details.mdet .scroll{margin-top:4px}
 .ocr{margin:2px 0 6px}
 .filebtn{display:flex;align-items:center;justify-content:center;cursor:pointer;margin-top:0}
 .oc{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;background:var(--bg)}
@@ -190,7 +202,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top
   </section>
 
   <section id="tab-up">
-    <div class="seg" id="upFilter" role="group" aria-label="Filtrer les matchs"><button type="button" data-min="0" aria-pressed="true">Tous les matchs</button><button type="button" data-min="0.7" aria-pressed="false">Confiance ≥ 70 %</button><button type="button" data-min="combo" aria-pressed="false">Combinés</button></div>
+    <div class="seg" id="upFilter" role="group" aria-label="Filtrer les matchs"><button type="button" data-min="0" aria-pressed="true">Tous les matchs</button><button type="button" data-min="0.7" aria-pressed="false">Confiance ≥ 70 %</button><button type="button" data-min="combo" aria-pressed="false" hidden>Combinés</button></div>
     <div id="fresh" class="note"></div>
     <div id="combos" hidden></div>
     <div id="picks"></div>
@@ -201,8 +213,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top
   <section id="tab-journal" hidden>
     <div id="jstats" class="stats"></div>
     <label class="jst">Bankroll de départ (€)<input id="jstart" type="number" inputmode="decimal" step="1" min="0" value="100"></label>
-    <details class="addbet" open>
-      <summary>Enregistrer un ticket joué</summary>
+    <div class="addbet imp">
       <div class="ocr">
         <label class="more pri filebtn" for="ocrFile">Importer des captures Betclic</label>
         <input id="ocrFile" type="file" accept="image/*" multiple hidden>
@@ -210,7 +221,9 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top
         <div id="ocrOut"></div>
         <details id="ocrRawBox" hidden><summary class="note">Texte lu (pour vérifier)</summary><pre id="ocrRaw"></pre></details>
       </div>
-      <div class="note" style="margin:6px 0 10px">Ou saisis-le à la main :</div>
+    </div>
+    <details class="addbet">
+      <summary>Saisir un ticket à la main</summary>
       <div class="ab-grid">
         <label>Type<select id="jfKind"><option value="single">Simple</option><option value="combo">Combiné</option></select></label>
         <label>Date<input id="jfDate" type="date"></label>
@@ -231,24 +244,18 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top
   <section id="tab-model" hidden>
     <h2>Fiabilité du modèle</h2>
     <div id="stats" class="stats"></div>
-    <h2>Réglage automatique</h2>
-    <div id="tune" class="stats"></div>
-    <h2>Paris sûrs : test sur le passé</h2>
-    <div id="safe" class="stats"></div>
+    <details class="mdet"><summary>Réglage automatique</summary><div id="tune" class="stats"></div></details>
+    <details class="mdet"><summary>Paris sûrs : test sur le passé</summary><div id="safe" class="stats"></div></details>
     <h2>Suivi réel (prévisions notées après les matchs)</h2>
     <div id="fwd" class="stats"></div>
-    <h2>Joueurs et absences</h2>
-    <div id="players" class="stats"></div>
-    <h2>Fiabilité des pourcentages</h2>
-    <div class="scroll"><table id="calib"></table></div>
-    <h2>Total de points (Over/Under)</h2>
-    <div id="totstats" class="stats"></div>
-    <h2>Classement Elo</h2>
-    <div class="scroll"><table id="rank"></table></div>
+    <details class="mdet"><summary>Joueurs et absences</summary><div id="players" class="stats"></div></details>
+    <details class="mdet"><summary>Fiabilité des pourcentages</summary><div class="scroll"><table id="calib"></table></div></details>
+    <details class="mdet"><summary>Total de points (Over/Under)</summary><div id="totstats" class="stats"></div></details>
+    <details class="mdet"><summary>Classement Elo</summary><div class="scroll"><table id="rank"></table></div></details>
     <h2 hidden>Cotes Betclic</h2>
     <div class="keybox" hidden><input id="oddsKey" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Clé The Odds API" aria-label="Clé The Odds API"><button id="saveKey" class="more" type="button">Enregistrer</button></div>
     <p class="note" id="oddsInfo" hidden></p>
-    <p class="note" id="modelnote"></p>
+    <details class="mdet"><summary>À propos du modèle</summary><p class="note" id="modelnote"></p></details>
   </section>
 </div>
 

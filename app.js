@@ -683,7 +683,7 @@ function upCard(g, M, picks) {
 }
 
 // ---------- Suivi réel : les prévisions sont enregistrées avant le match, puis notées une fois le match joué ----------
-const APP_V = '4.15';
+const APP_V = '4.16';
 const FWD_LS = 'nbaPredict.fwd';
 let fwd = (() => { try { const v = JSON.parse(localStorage.getItem(FWD_LS)); if (v && v.items) return v; } catch (e) {} return { start: new Date().toISOString(), items: {} }; })();
 const saveFwd = () => { try { localStorage.setItem(FWD_LS, JSON.stringify(fwd)); } catch (e) {} };
@@ -715,7 +715,7 @@ function fwdStats() {
 function renderFwd() {
   const { st, pend, done } = fwdStats(), since = new Date(fwd.start).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   const tl = FWD_CATS.filter(([k]) => st[k][0]).map(([k, lab]) => { const s = st[k]; return [Math.round(s[1] / s[0] * 100) + ' %', `${lab} : réussite réelle (annoncé ${Math.round(s[2] / s[0] * 100)} %, ${s[0]} paris)`]; });
-  tl.push([String(done), `matchs notés depuis le ${since}, ${pend} en attente. L'appli enregistre ses prévisions à chaque ouverture avant le match : ouvre-la avant les matchs pour qu'ils comptent.`]);
+  tl.push([String(done), `matchs notés depuis le ${since} (${pend} en attente). Ouvre l'appli avant les matchs pour qu'ils comptent.`]);
   $('#fwd').innerHTML = tl.map(([b, s]) => `<div class="stat"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
 }
 function renderCombos(M) {
@@ -745,11 +745,12 @@ function renderCombos(M) {
 }
 function renderFresh() {
   const el = $('#fresh'); if (!el) return;
-  if (!db.inj) { el.className = 'note warn'; el.textContent = 'Absences pas encore chargées : actualise avant de miser.'; return; }
+  if (!db.inj) { el.hidden = false; el.className = 'note warn'; el.textContent = 'Absences pas encore chargées : actualise avant de miser.'; return; }
   const age = Date.now() - Date.parse(db.inj.at), hh = new Date(db.inj.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const mins = Math.round(age / 60000), txt = mins < 60 ? `il y a ${mins} min` : `il y a ${Math.floor(mins / 60)} h`;
-  el.className = age > 2 * 3600e3 ? 'note warn' : 'note';
-  el.textContent = `Absences mises à jour à ${hh} (${txt})` + (age > 2 * 3600e3 ? ' : un peu ancien, actualise avant de miser.' : '.');
+  el.hidden = age <= 2 * 3600e3;
+  el.className = 'note warn';
+  el.textContent = `Absences mises à jour à ${hh} (${txt}) : un peu ancien, actualise avant de miser.`;
 }
 function renderUp(M) {
   renderFresh();
