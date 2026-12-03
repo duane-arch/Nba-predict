@@ -1,4 +1,4 @@
-const CACHE = 'nba-predict-v29';
+const CACHE = 'nba-predict-v30';
 const SHELL = ['./', 'index.html', 'app.js', 'betparse.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

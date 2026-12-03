@@ -237,6 +237,9 @@ function playerPass(games) {
   return { pl, tg };
 }
 // Absents annoncés (blessures ESPN) d'une équipe pour un match à venir.
+const UNC_V = 6;   // un joueur compte comme « important » s'il vaut au moins 6 points de plus qu'un remplaçant
+function uncOf(M, tid) { return missX(M, tid).list.filter((p) => p.status !== 'out' && p.v >= UNC_V); }   // importants mais pas sûrs d'être absents
+const uncTxt = (l) => l.map((p) => `${p.name} (${({ doubtful: 'douteux', questionable: 'incertain', 'day-to-day': 'au jour le jour' })[p.status] || p.status})`).join(', ');
 function missX(M, tid) {
   const inj = (db.inj && db.inj.teams[tid]) || [], P = M.pl[tid] || {}, n = M.tg[tid] || 0, list = []; let x = 0, tal = 0;
   const rot = (q) => q && q.c >= 3 && q.m >= ROT_MIN && n - q.last <= ROT_WIN;
@@ -659,6 +662,7 @@ function upCard(g, M, picks) {
   const ab = [abTxt(mh, H.ab), abTxt(ma, A.ab)].filter(Boolean);
   const abEff = M.prm.ABS * (ma.x - mh.x) / PTS;
   const abLine = ab.length ? `<div class="line">Absents importants · ${ab.join(' · ')}${M.prm.ABS > 0 ? ` → <b>${abEff >= 0 ? esc(H.ab) : esc(A.ab)} ${signed(Math.abs(abEff), 1)} pts</b>` : ''}</div>` : '';
+  const uh = uncOf(M, g.h), ua = uncOf(M, g.a), uncLine = uh.length || ua.length ? `<div class="line warn">⚠ Joueur important incertain : ${[uh.length ? esc(H.ab) + ' · ' + esc(uncTxt(uh)) : '', ua.length ? esc(A.ab) + ' · ' + esc(uncTxt(ua)) : ''].filter(Boolean).join(' — ')}. Revérifie avant de miser.</div>` : '';
   const sb = safeBets(H, A, ph, margin, pt.tot, M.sigT, M.sigM);
   ctxById[g.id] = { H, A, ph, margin, tot: pt.tot, t: g.t };
   const chip = (b) => { const line = b.kind === 'win' ? '' : b.L; const on = ticket.legs.some((l) => l.gid === g.id && l.type === (b.kind === 'win' ? 'win' : b.kind) && (b.kind === 'over' || b.kind === 'under' || l.side === b.side)); return `<button type="button" class="chip" aria-pressed="${on}" data-gid="${esc(g.id)}" data-t="${b.kind}" data-s="${b.side || ''}" data-l="${line}">${esc(b.label)} · ${(b.p * 100).toFixed(0)} %</button>`; };
@@ -672,24 +676,24 @@ function upCard(g, M, picks) {
     <div class="probs"><span>${esc(H.ab)} ${(ph * 100).toFixed(0)}%</span><span>${esc(A.ab)} ${(pa * 100).toFixed(0)}%</span></div>
     <div class="line">Marge modèle : <b>${esc(winTxt(margin, H, A))}</b></div>
     <div class="line">${l2}</div>
-    <div class="line">${l3}</div>${abLine}${sbLine}${bt.html}</div>`;
+    <div class="line">${l3}</div>${abLine}${uncLine}${sbLine}${bt.html}</div>`;
 }
 
 // ---------- Suivi réel : les prévisions sont enregistrées avant le match, puis notées une fois le match joué ----------
-const APP_V = '4.12';
+const APP_V = '4.13';
 const FWD_LS = 'nbaPredict.fwd';
 let fwd = (() => { try { const v = JSON.parse(localStorage.getItem(FWD_LS)); if (v && v.items) return v; } catch (e) {} return { start: new Date().toISOString(), items: {} }; })();
 const saveFwd = () => { try { localStorage.setItem(FWD_LS, JSON.stringify(fwd)); } catch (e) {} };
 const FWD_CATS = [['win', 'Vainqueur ≥ ' + Math.round(SAFE_WIN * 100) + ' %'], ['over', 'Over « sûr »'], ['under', 'Under « sûr »'], ['hcp', 'Handicap « sûr »'], ...COMBO_T.map((t) => ['c' + Math.round(t * 100), 'Combinés ≥ ' + Math.round(t * 100) + ' %'])];
-function logFwd(g, c, cands, M) {
+function logFwd(g, c, cands, M, unc) {
   const list = [];
   for (const s of safeBets(c.H, c.A, c.ph, c.margin, c.tot, M.sigT, M.sigM)) {
     if (s.kind === 'win') list.push({ k: 'win', p: s.p, legs: [{ type: 'win', side: s.side }] });
     else if (s.kind === 'hcp') list.push({ k: 'hcp', p: s.p, legs: [{ type: 'hcp', side: s.side, line: s.L }] });
     else list.push({ k: s.kind, p: s.p, legs: [{ type: s.kind, line: s.L }] });
   }
-  for (const t of COMBO_T) { const b = comboPick(cands, t); if (b) list.push({ k: 'c' + Math.round(t * 100), p: b.p, legs: b.legs }); }
-  fwd.items[g.id] = { tip: g.t, snap: Date.now(), list };
+  if (!unc) for (const t of COMBO_T) { const b = comboPick(cands, t); if (b) list.push({ k: 'c' + Math.round(t * 100), p: b.p, legs: b.legs }); }
+  fwd.items[g.id] = { tip: g.t, snap: Date.now(), list, unc: unc ? 1 : 0 };
 }
 function fwdStats() {
   const st = {}; FWD_CATS.forEach(([k]) => { st[k] = [0, 0, 0]; }); let pend = 0, done = 0;
@@ -714,10 +718,12 @@ function renderFwd() {
 function renderCombos(M) {
   const box = $('#combos'), now = Date.now();
   const list = db.upcoming.filter((g) => !g.live && Date.parse(g.t) > now);
-  const t = COMBO_T[view.comboK], rows = [];
+  const t = COMBO_T[view.comboK], rows = []; let skipped = 0;
   for (const g of list) {
     const H = T(g.h), A = T(g.a), day = dayKey(g.t), mk = mkt(g), ph = M.winP(g.h, g.a, day, mk.sp), pt = predictTot(M, g.h, g.a, mk.ou), c = { H, A, ph, margin: M.marginOf(ph), tot: pt.tot, t: g.t };
-    const cands = comboScan(c, M.rho || 0, M.sigT, M.sigM); logFwd(g, c, cands, M);
+    const unc = uncOf(M, g.h).length > 0 || uncOf(M, g.a).length > 0, cands = comboScan(c, M.rho || 0, M.sigT, M.sigM);
+    logFwd(g, c, cands, M, unc);
+    if (unc) { skipped++; continue; }
     const b = comboPick(cands, t);
     if (b) { ctxById[g.id] = c; rows.push({ g, b, ab: { h: H.ab, a: A.ab } }); }
   }
@@ -731,10 +737,19 @@ function renderCombos(M) {
     const lab = r.b.legs.map((l) => legLabel(l, r.ab)).join(' & ');
     return `<div class="pk"><div><b>${esc(lab)}</b><span>${esc(r.ab.h)} vs ${esc(r.ab.a)} · ${esc(time)} · cote juste ${fr(1 / r.b.p, 2)}</span></div><div><b class="ok">${(r.b.p * 100).toFixed(0)} %</b><br><button type="button" class="chip" data-combo="${esc(r.g.id)}">+ Ticket</button></div></div>`;
   }).join('')}</div>` : `<div class="empty">Aucun combiné n'atteint ${Math.round(t * 100)} % pour le moment.</div>`;
-  box.innerHTML = `<h2>Combinés suggérés</h2>${seg}${body}<p class="note">Une victoire ou un handicap du favori, plus un Over ou un Under. Le modèle choisit la combinaison la plus ambitieuse qui reste au-dessus du seuil, en tenant compte du lien entre écart et total de points. ${past} Compare avec les lignes réelles de Betclic (modifiables dans le ticket) : aucune probabilité n'est une certitude.</p>`;
+  box.innerHTML = `<h2>Combinés suggérés</h2>${seg}${body}<p class="note">Une victoire ou un handicap du favori, plus un Over ou un Under. Le modèle choisit la combinaison la plus ambitieuse qui reste au-dessus du seuil, en tenant compte du lien entre écart et total de points. ${past} Compare avec les lignes réelles de Betclic (modifiables dans le ticket) : aucune probabilité n'est une certitude.${skipped ? ` ${skipped} match${skipped > 1 ? 's' : ''} écarté${skipped > 1 ? 's' : ''} : un joueur important est incertain (voir la carte du match).` : ''}</p>`;
   box._rows = rows;
 }
+function renderFresh() {
+  const el = $('#fresh'); if (!el) return;
+  if (!db.inj) { el.className = 'note warn'; el.textContent = 'Absences pas encore chargées : actualise avant de miser.'; return; }
+  const age = Date.now() - Date.parse(db.inj.at), hh = new Date(db.inj.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const mins = Math.round(age / 60000), txt = mins < 60 ? `il y a ${mins} min` : `il y a ${Math.floor(mins / 60)} h`;
+  el.className = age > 2 * 3600e3 ? 'note warn' : 'note';
+  el.textContent = `Absences mises à jour à ${hh} (${txt})` + (age > 2 * 3600e3 ? ' : un peu ancien, actualise avant de miser.' : '.');
+}
 function renderUp(M) {
+  renderFresh();
   try { renderCombos(M); } catch (e) { $('#combos').innerHTML = ''; }
   const box = $('#games'), now = Date.now();
   let list = db.upcoming.filter((g) => g.live || Date.parse(g.t) > now - 3 * 3600e3);

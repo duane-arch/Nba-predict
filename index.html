@@ -40,6 +40,8 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)
 .dayh{display:flex;justify-content:space-between;gap:8px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);font-weight:600;margin:16px 0 6px}
 .empty{color:var(--mut);padding:14px 0}
 .note{color:var(--mut);font-size:12px;margin-top:18px}
+#fresh{margin:0 0 10px}
+.warn,.line.warn,.note.warn{color:var(--acc)}
 .scroll{overflow-x:auto}
 .pick{color:var(--ok)}
 .ok{color:var(--ok);font-weight:600}
@@ -175,6 +177,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top
 
   <section id="tab-up">
     <div class="seg" id="upFilter" role="group" aria-label="Filtrer les matchs"><button type="button" data-min="0" aria-pressed="true">Tous les matchs</button><button type="button" data-min="0.7" aria-pressed="false">Confiance ≥ 70 %</button><button type="button" data-min="combo" aria-pressed="false">Combinés</button></div>
+    <div id="fresh" class="note"></div>
     <div id="combos" hidden></div>
     <div id="picks"></div>
     <div id="games"><div class="empty">Aucune donnée pour l'instant.</div></div>
