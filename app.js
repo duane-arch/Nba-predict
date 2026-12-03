@@ -81,9 +81,12 @@ function ingest(events, up) {
       if (g.po) rec.po = 1;
       if (g.odds && g.odds.details) rec.o = g.odds.details;
       if (g.odds && Number(g.odds.ou) > 100) rec.ou = Number(g.odds.ou);
+      const ln = db.lines && db.lines[g.id];                  // ESPN n'affiche plus la ligne une fois le match fini : on reprend celle vue avant le match
+      if (ln) { if (!rec.o && ln.o) rec.o = ln.o; if (!rec.ou && ln.ou) rec.ou = ln.ou; delete db.lines[g.id]; }
       db.games[g.id] = rec;
     } else if (!g.done) {
       up[g.id] = { id: g.id, t: g.t, h: g.h.id, a: g.a.id, live: g.live, odds: g.odds };
+      if (!g.live && g.odds && (g.odds.details || Number(g.odds.ou) > 100)) { db.lines = db.lines || {}; db.lines[g.id] = { t: g.t, o: g.odds.details || '', ou: Number(g.odds.ou) > 100 ? Number(g.odds.ou) : 0 }; }
     }
   }
 }
@@ -111,6 +114,7 @@ async function refresh(manual) {
       if (n % 5 === 0 || n === todo.length) setStatus(`Récupération des matchs… (${n}/${todo.length})`);
     });
     if (errors.length && errors.length === todo.length) throw new Error(errors[0]);
+    for (const id in (db.lines || {})) { const gm = db.games[id], ln = db.lines[id]; if (gm) { if (!gm.o && ln.o) gm.o = ln.o; if (!gm.ou && ln.ou) gm.ou = ln.ou; delete db.lines[id]; } else if (!up[id] && Date.parse(ln.t || 0) < Date.now() - 20 * 864e5) delete db.lines[id]; }
     db.upcoming = Object.values(up).sort((x, y) => (x.t < y.t ? -1 : 1));
     db.updatedAt = new Date().toISOString();
     save();
@@ -672,7 +676,7 @@ function upCard(g, M, picks) {
 }
 
 // ---------- Suivi réel : les prévisions sont enregistrées avant le match, puis notées une fois le match joué ----------
-const APP_V = '4.11';
+const APP_V = '4.12';
 const FWD_LS = 'nbaPredict.fwd';
 let fwd = (() => { try { const v = JSON.parse(localStorage.getItem(FWD_LS)); if (v && v.items) return v; } catch (e) {} return { start: new Date().toISOString(), items: {} }; })();
 const saveFwd = () => { try { localStorage.setItem(FWD_LS, JSON.stringify(fwd)); } catch (e) {} };
