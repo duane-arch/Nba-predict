@@ -669,18 +669,21 @@ function upCard(g, M, picks) {
   const sbLine = `<div class="line">Paris les plus sûrs · touche pour ajouter au ticket</div><div class="chips">${sb.map(chip).join('')}</div>`;
   const bt = oddsBlock(g, M, { ph, pa, margin, tot: pt.tot });
   if (picks) for (const b of bt.bets) picks.push({ ...b, g, time });
+  const open = view.openD.has(String(g.id)) ? ' open' : '';
   return `<div class="card">
-    <div class="meta"><span>${esc(time)}${g.live ? ' · <span class="live">EN COURS</span>' : ''}</span><span class="${tagCls}">${esc(tag)}</span></div>
+    <div class="meta"><span>${esc(time)}${g.live ? ' · <span class="live">EN COURS</span>' : ''}</span></div>
     <div class="teams"><span>${esc(H.n)}</span><span class="at">vs</span><span>${esc(A.n)}</span></div>
     <div class="bar"><i class="h" style="width:${(ph * 100).toFixed(1)}%"></i><i class="a" style="width:${(pa * 100).toFixed(1)}%"></i></div>
-    <div class="probs"><span>${esc(H.ab)} ${(ph * 100).toFixed(0)}%</span><span>${esc(A.ab)} ${(pa * 100).toFixed(0)}%</span></div>
-    <div class="line">Marge modèle : <b>${esc(winTxt(margin, H, A))}</b></div>
-    <div class="line">${l2}</div>
-    <div class="line">${l3}</div>${abLine}${uncLine}${sbLine}${bt.html}</div>`;
+    <div class="probs"><span>${esc(H.ab)} ${(ph * 100).toFixed(0)}%</span><span>${esc(A.ab)} ${(pa * 100).toFixed(0)}%</span></div>${uncLine}
+    <details class="det2" data-gid="${esc(g.id)}"${open}><summary>Détails</summary>
+      <div class="dbody"><div class="line">Marge modèle : <b>${esc(winTxt(margin, H, A))}</b>${tag ? ` · <span class="${tagCls}">${esc(tag)}</span>` : ''}</div>
+      <div class="line">${l2}</div>
+      <div class="line">${l3}</div>${abLine}${sbLine}${bt.html}</div>
+    </details></div>`;
 }
 
 // ---------- Suivi réel : les prévisions sont enregistrées avant le match, puis notées une fois le match joué ----------
-const APP_V = '4.14';
+const APP_V = '4.15';
 const FWD_LS = 'nbaPredict.fwd';
 let fwd = (() => { try { const v = JSON.parse(localStorage.getItem(FWD_LS)); if (v && v.items) return v; } catch (e) {} return { start: new Date().toISOString(), items: {} }; })();
 const saveFwd = () => { try { localStorage.setItem(FWD_LS, JSON.stringify(fwd)); } catch (e) {} };
@@ -853,7 +856,7 @@ function renderModel(M) {
 }
 
 // ---------- Affichage : onglet Joués ----------
-const view = { team: '', opp: '', season: '', shown: 25, upMin: 0, comboK: 1 };
+const view = { team: '', opp: '', season: '', shown: 25, upMin: 0, comboK: 1, openD: new Set() };
 let lastModel = null;
 const seasonLabel = (y) => `${y}-${pad((y + 1) % 100)}`;
 
@@ -1125,12 +1128,14 @@ function setTab(t) {
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
   });
   $('#heading').textContent = TITLES[t];
+  $('#modelBtn').classList.toggle('on', t === 'model');
   renderTicket();
   if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
 }
 
 // ---------- Démarrage ----------
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+$('#modelBtn').addEventListener('click', () => setTab($('#tab-model').hidden ? 'model' : 'up'));
 for (const [sel, key] of [['#fTeam', 'team'], ['#fOpp', 'opp'], ['#fSeason', 'season']]) {
   $(sel).addEventListener('change', (e) => { view[key] = e.target.value; view.shown = 25; renderPlayed(); });
 }
@@ -1150,6 +1155,7 @@ $('#combos').addEventListener('click', (e) => {
   document.querySelectorAll('#games .chip').forEach((x) => x.setAttribute('aria-pressed', String(ticket.legs.some((l) => l.gid === x.dataset.gid && l.type === x.dataset.t && (x.dataset.t === 'over' || x.dataset.t === 'under' || l.side === x.dataset.s)))));
   ticket.open = true; renderTicket();
 });
+$('#games').addEventListener('toggle', (e) => { const d = e.target; if (d.classList && d.classList.contains('det2')) { if (d.open) view.openD.add(d.dataset.gid); else view.openD.delete(d.dataset.gid); } }, true);
 $('#games').addEventListener('click', (e) => {
   const b = e.target.closest('.chip'); if (!b) return;
   const t = b.dataset.t, c = ctxById[b.dataset.gid]; if (!c) return;
