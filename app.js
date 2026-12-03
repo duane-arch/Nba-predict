@@ -368,10 +368,12 @@ function fitTotals(games) {
   }
   return best || { lam: 0.92, k: 4, mae: null };
 }
-function predictTot(M, h, a) {
+function predictTot(M, h, a, ou) {
   const t = M.tot, rh = t.rate(h), ra = t.rate(a);
   const ph = t.lg + rh.o + ra.d + HCA, pa = t.lg + ra.o + rh.d - HCA;
-  return { tot: ph + pa, ph, pa };
+  let tt = ph + pa;
+  if (M.wOU > 0 && ou > 100) tt += M.wOU * (ou - tt);
+  return { tot: tt, ph, pa };
 }
 
 // ---------- Combinaison de signaux (Elo + attaque-défense + forme + repos) ----------
@@ -389,7 +391,7 @@ function formPass(games) {
   }
   return { mg, lastD };
 }
-const stkRow = (pRaw, mt, fm, rd, td) => [1, logit(pRaw), mt / 10, fm / 10, rd / 3, td / 20];
+const stkRow = (pRaw, mt, fm, rd, td, sp) => [1, logit(pRaw), mt / 10, fm / 10, rd / 3, td / 20, (sp || 0) / 10, sp === null || sp === undefined ? 0 : 1];   // sp = marge du domicile selon la ligne ESPN (ou null)
 function logitFit(X, y) {
   const D = X[0].length, w = [0, 1, ...Array(D - 2).fill(0)];
   for (let it = 0; it < 500; it++) {
@@ -428,7 +430,10 @@ function runModel() {
   const totPrm = fitTotals(games);
   const tot = runTotals(games, totPrm.lam, totPrm.k, true);
   const FP = formPass(games);
-  const rowOf = (i) => { const g = games[i], tp = tot.pred[g.id]; return stkRow(R.pred[g.id].p, tp ? tp.ph - tp.pa : 0, g.fm || 0, g.rd || 0, g.th !== undefined && g.ta !== undefined ? g.th - g.ta : 0); };
+  const abOf = (id) => (db.teams[id] || {}).ab;
+  const spOf = (g) => (g.o ? parseSpread(g.o, abOf(g.h), abOf(g.a)) : null);
+  const rowOf = (i) => { const g = games[i], tp = tot.pred[g.id]; return stkRow(R.pred[g.id].p, tp ? tp.ph - tp.pa : 0, g.fm || 0, g.rd || 0, g.th !== undefined && g.ta !== undefined ? g.th - g.ta : 0, spOf(g)); };
+  const nSp = games.filter((g) => spOf(g) !== null).length;
   let stack = null, w = null;
   if (cut) {   // la combinaison est apprise sur le passé, puis comparée à l'Elo étalonné seul sur les derniers matchs
     const trI = R.log.filter((x) => x.i < cut), teI = R.log.filter((x) => x.i >= cut);
@@ -445,6 +450,20 @@ function runModel() {
     const w = brierOf(runElo(games, prm, false).log.filter((x) => x.i >= cut)), w0 = brierOf(runElo(games, { ...prm, ABS: 0 }, false).log.filter((x) => x.i >= cut));
     absT = { w, w0 };
   }
+  // Total ESPN : on apprend sur le passé de combien le total du marché corrige le total du modèle, et on ne garde la correction que si elle améliore les derniers matchs.
+  const ouRows = games.map((g, i) => ({ g, i, tp: tot.pred[g.id] })).filter((x) => x.tp && !x.tp.cold && x.g.ou > 100);
+  let ouB = null, wOU = 0;
+  const fitW = (rs) => { let sxy = 0, sxx = 0; for (const x of rs) { const d = x.g.ou - x.tp.tot; sxy += d * (x.g.hs + x.g.as - x.tp.tot); sxx += d * d; } return sxx > 0 ? Math.max(0, Math.min(1, sxy / sxx)) : 0; };
+  const rmseW = (rs, ww) => Math.sqrt(rs.reduce((s, x) => s + (x.g.hs + x.g.as - (x.tp.tot + ww * (x.g.ou - x.tp.tot))) ** 2, 0) / Math.max(1, rs.length));
+  if (cut && ouRows.length > 300) {
+    const tr = ouRows.filter((x) => x.i < cut), te = ouRows.filter((x) => x.i >= cut);
+    if (tr.length > 200 && te.length > 50) {
+      const wTr = fitW(tr), r0 = rmseW(te, 0), r1 = rmseW(te, wTr);
+      ouB = { n: te.length, r0, r1, used: r1 < r0 - 0.05 };
+      if (ouB.used) wOU = fitW(ouRows);
+    }
+  }
+  if (wOU > 0) for (const x of ouRows) x.tp.tot += wOU * (x.g.ou - x.tp.tot);
   const warmG = [];
   games.forEach((g, i) => { const pr = R.pred[g.id], tp = tot.pred[g.id]; if (pr && !pr.cold && tp && !tp.cold) warmG.push({ g, i, pr, tp }); });
   // La marge affichée découle de la probabilité finale (même source que les pourcentages) : marge = échelle × invPhi(p), l'échelle étant apprise sur tes matchs.
@@ -477,13 +496,13 @@ function runModel() {
     const cands = comboScan({ ph: x.pr.p, margin: x.m, tot: x.tp.tot }, rho, sigT, sigM);
     COMBO_T.forEach((t, k) => { const b = comboPick(cands, t); if (b) { combo[k][0]++; combo[k][1] += comboHit(b.legs, x.g.hs, x.g.as) ? 1 : 0; combo[k][2] += b.p; } });
   }
-  const M = { sigT, sigM, marginOf, safe, combo, rho, elo: R.elo, cnt: R.cnt, st: R.st, pl: PP.pl, tg: PP.tg, fp: FP, nBox, absT, prm, cal, tune, calib, stack, wts: w, log, pred: R.pred, tot, totPrm };
-  M.winP = (h, a, day) => {   // probabilité que le domicile gagne un match à venir
+  const M = { sigT, sigM, marginOf, safe, combo, rho, elo: R.elo, cnt: R.cnt, st: R.st, pl: PP.pl, tg: PP.tg, fp: FP, nBox, absT, prm, cal, tune, calib, stack, wts: w, log, pred: R.pred, tot, totPrm, wOU, ouB, nSp, nG: games.length, nOu: games.filter((g) => g.ou > 100).length };
+  M.winP = (h, a, day, sp) => {   // probabilité que le domicile gagne un match à venir
     const raw = 1 / (1 + Math.pow(10, -eloDiff(M, h, a, day) / 400));
     if (!w) return cal(raw);
-    const pt = predictTot(M, h, a);
+    const pt = predictTot(M, h, a, null);
     const mh = missX(M, h), ma = missX(M, a);
-    return stkP(w, stkRow(raw, pt.ph - pt.pa, formVal(FP.mg, h) - formVal(FP.mg, a), restOf(FP.lastD, h, day) - restOf(FP.lastD, a, day), mh.tal > 0 && ma.tal > 0 ? mh.tal - ma.tal : 0));
+    return stkP(w, stkRow(raw, pt.ph - pt.pa, formVal(FP.mg, h) - formVal(FP.mg, a), restOf(FP.lastD, h, day) - restOf(FP.lastD, a, day), mh.tal > 0 && ma.tal > 0 ? mh.tal - ma.tal : 0, sp === undefined ? null : sp));
   };
   return M;
 }
@@ -612,10 +631,11 @@ function comboHit(legs, hs, as) {
   });
 }
 // ---------- Affichage : onglet À venir ----------
+const mkt = (g) => ({ sp: g.odds ? parseSpread(g.odds.details, T(g.h).ab, T(g.a).ab) : null, ou: g.odds && Number(g.odds.ou) > 100 ? Number(g.odds.ou) : null });   // ligne ESPN du match
 function upCard(g, M, picks) {
   const H = T(g.h), A = T(g.a), day = dayKey(g.t);
   const diff = eloDiff(M, g.h, g.a, day);
-  const ph = M.winP(g.h, g.a, day), pa = 1 - ph, margin = M.marginOf(ph);
+  const mk = mkt(g), ph = M.winP(g.h, g.a, day, mk.sp), pa = 1 - ph, margin = M.marginOf(ph);
   const time = new Date(g.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const spread = g.odds ? parseSpread(g.odds.details, H.ab, A.ab) : null;
   let tag = '', tagCls = '', l2 = 'Pas de ligne ESPN pour le moment';
@@ -624,7 +644,7 @@ function upCard(g, M, picks) {
     tag = `Écart ${fr(Math.abs(gap))} pts pour ${gap >= 0 ? H.ab : A.ab}`; tagCls = Math.abs(gap) >= 3 ? 'pick' : '';
     l2 = `Ligne ESPN : <b>${esc(lineTxt(spread, H, A))}</b>`;
   }
-  const pt = predictTot(M, g.h, g.a), ou = g.odds && Number(g.odds.ou) > 100 ? Number(g.odds.ou) : null;
+  const ou = mk.ou, pt = predictTot(M, g.h, g.a, ou);
   let l3 = `Total prévu : <b>${fr(pt.tot)} pts</b>`;
   if (ou) {
     const d = pt.tot - ou;
@@ -691,7 +711,7 @@ function renderCombos(M) {
   const list = db.upcoming.filter((g) => !g.live && Date.parse(g.t) > now);
   const t = COMBO_T[view.comboK], rows = [];
   for (const g of list) {
-    const H = T(g.h), A = T(g.a), day = dayKey(g.t), ph = M.winP(g.h, g.a, day), pt = predictTot(M, g.h, g.a), c = { H, A, ph, margin: M.marginOf(ph), tot: pt.tot, t: g.t };
+    const H = T(g.h), A = T(g.a), day = dayKey(g.t), mk = mkt(g), ph = M.winP(g.h, g.a, day, mk.sp), pt = predictTot(M, g.h, g.a, mk.ou), c = { H, A, ph, margin: M.marginOf(ph), tot: pt.tot, t: g.t };
     const cands = comboScan(c, M.rho || 0, M.sigT, M.sigM); logFwd(g, c, cands, M);
     const b = comboPick(cands, t);
     if (b) { ctxById[g.id] = c; rows.push({ g, b, ab: { h: H.ab, a: A.ab } }); }
@@ -713,7 +733,7 @@ function renderUp(M) {
   try { renderCombos(M); } catch (e) { $('#combos').innerHTML = ''; }
   const box = $('#games'), now = Date.now();
   let list = db.upcoming.filter((g) => g.live || Date.parse(g.t) > now - 3 * 3600e3);
-  if (view.upMin) list = list.filter((g) => { const p = M.winP(g.h, g.a, dayKey(g.t)); return Math.max(p, 1 - p) >= view.upMin; });
+  if (view.upMin) list = list.filter((g) => { const p = M.winP(g.h, g.a, dayKey(g.t), mkt(g).sp); return Math.max(p, 1 - p) >= view.upMin; });
   if (!list.length) { box.innerHTML = `<div class="empty">${view.upMin ? 'Aucun match avec une confiance assez haute pour le moment.' : 'Aucun match à venir trouvé.'}</div>`; $('#picks').innerHTML = ''; return; }
   let html = '', cur = '';
   const picks = [];
@@ -774,6 +794,11 @@ function renderModel(M) {
     if (M.wts) tl.push([`Elo ${fr(M.wts[1], 2)}`, `Poids appris : attaque-défense ${fr(M.wts[2], 2)} · forme ${fr(M.wts[3], 2)} · repos ${fr(M.wts[4], 2)} · valeur des joueurs ${fr(M.wts[5], 2)}`]);
   }
   if (M.calib) tl.push([fr(M.calib.bCal, 3) + ' contre ' + fr(M.calib.bRaw, 3), M.calib.used ? 'Brier avec et sans étalonnage des pourcentages : étalonnage gardé' : 'Brier avec et sans étalonnage : ça n\'aide pas, on ne l\'applique pas']);
+  if (M.nG) {
+    const pc = (n) => Math.round(n / M.nG * 100);
+    tl.push([`${pc(M.nSp)} % · ${pc(M.nOu)} %`, `Matchs de ton historique avec la ligne de handicap ESPN · avec le total ESPN (${M.nSp} et ${M.nOu} sur ${M.nG}). La ligne du marché sert d'indice au modèle seulement si elle améliore les prévisions.`]);
+    if (M.ouB) tl.push([fr(M.ouB.r0, 2) + ' contre ' + fr(M.ouB.r1, 2), M.ouB.used ? `Écart typique sur le total, modèle seul contre modèle corrigé par le total ESPN (${M.ouB.n} derniers matchs) : correction gardée, poids ${Math.round(M.wOU * 100)} %` : `Écart typique sur le total, modèle seul contre modèle corrigé par le total ESPN (${M.ouB.n} derniers matchs) : ça n'aide pas, on garde le modèle seul`]);
+  }
   $('#tune').innerHTML = tl.length ? tl.map(tile).join('') : '<div class="empty">Pas encore assez de matchs pour régler le modèle.</div>';
   const pt = [[`${M.nBox}`, 'Matchs dont on a le détail des joueurs (saison en cours et précédente)']];
   if (db.inj && db.inj.n === 0 && db.inj.dbg) pt.push(['?', 'Aucun blessé lu. Réponse ESPN : ' + db.inj.dbg]);
