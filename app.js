@@ -16,6 +16,13 @@ const parseYmd = (s) => new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6,
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const fr = (x, d = 1) => Number(x).toFixed(d).replace('.', ',');
 const signed = (x, d = 0) => { const v = Number(x).toFixed(d); return (Number(v) >= 0 ? '+' : '-') + v.replace('-', '').replace('.', ','); };
+// Couleurs des équipes (teinte principale, adaptée au fond sombre)
+const TEAM_COL = { ATL: '#E03A3E', BOS: '#1E9E55', BKN: '#8A8F98', CHA: '#1D9BB8', CHI: '#CE1141', CLE: '#A8325A', DAL: '#2B7BD1', DEN: '#F2B632', DET: '#C8102E', GS: '#F5B800', GSW: '#F5B800', HOU: '#CE1141', IND: '#FDBB30', LAC: '#D6283F', LAL: '#7B3FB5', MEM: '#6C86C0', MIA: '#B3123A', MIL: '#2E9B5A', MIN: '#3A8AD0', NO: '#B4975A', NOP: '#B4975A', NY: '#1F78D1', NYK: '#1F78D1', OKC: '#1F8FD9', ORL: '#2488D6', PHI: '#2A6FD8', PHX: '#E56020', POR: '#E03A3E', SAC: '#8350BC', SA: '#9AA5AF', SAS: '#9AA5AF', TOR: '#CE1141', UTAH: '#F9A01B', UTA: '#F9A01B', WSH: '#E31837', WAS: '#E31837' };
+const tcol = (ab) => TEAM_COL[ab] || '#4b5563';
+const tlum = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+const tbadge = (ab) => { const c = tcol(ab); return `<span class="tb" style="background:${c};color:${tlum(c) > 0.55 ? '#10131a' : '#fff'}">${esc(ab)}</span>`; };
+const tnick = (n) => String(n).split(' ').slice(-1)[0];   // « Golden State Warriors » -> « Warriors »
+const tbg = (h, a, al) => `background-image:linear-gradient(90deg,${tcol(h)}${al} 0%,transparent 40%,transparent 60%,${tcol(a)}${al} 100%)`;
 const T = (id) => db.teams[id] || { ab: '?', n: 'Équipe ' + id };
 const dayLabel = (d) => d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
 
@@ -670,9 +677,9 @@ function upCard(g, M, picks) {
   const bt = oddsBlock(g, M, { ph, pa, margin, tot: pt.tot });
   if (picks) for (const b of bt.bets) picks.push({ ...b, g, time });
   const open = view.openD.has(String(g.id)) ? ' open' : '';
-  return `<div class="card">
+  return `<div class="card" style="${tbg(H.ab, A.ab, '30')}">
     <div class="meta"><span>${esc(time)}${g.live ? ' · <span class="live">EN COURS</span>' : ''}</span></div>
-    <div class="teams"><span>${esc(H.n)}</span><span class="at">vs</span><span>${esc(A.n)}</span></div>
+    <div class="teams"><span title="${esc(H.n)}">${tbadge(H.ab)}${esc(tnick(H.n))}</span><span class="at">vs</span><span title="${esc(A.n)}">${esc(tnick(A.n))}${tbadge(A.ab)}</span></div>
     <div class="bar"><i class="h" style="width:${(ph * 100).toFixed(1)}%"></i><i class="a" style="width:${(pa * 100).toFixed(1)}%"></i></div>
     <div class="probs"><span>${esc(H.ab)} ${(ph * 100).toFixed(0)}%</span><span>${esc(A.ab)} ${(pa * 100).toFixed(0)}%</span></div>${uncLine}
     <details class="det2" data-gid="${esc(g.id)}"${open}><summary>Détails</summary>
@@ -683,7 +690,7 @@ function upCard(g, M, picks) {
 }
 
 // ---------- Suivi réel : les prévisions sont enregistrées avant le match, puis notées une fois le match joué ----------
-const APP_V = '4.16';
+const APP_V = '4.17';
 const FWD_LS = 'nbaPredict.fwd';
 let fwd = (() => { try { const v = JSON.parse(localStorage.getItem(FWD_LS)); if (v && v.items) return v; } catch (e) {} return { start: new Date().toISOString(), items: {} }; })();
 const saveFwd = () => { try { localStorage.setItem(FWD_LS, JSON.stringify(fwd)); } catch (e) {} };
@@ -913,8 +920,8 @@ function playedRow(g, M) {
     lines += `<div class="line">Ligne ESPN : ${esc(lineTxt(sp, H, Aw))} · ${m === sp ? 'égalité' : esc(m > sp ? H.ab : Aw.ab) + ' couvre'}</div>`;
   }
   const wa = homeWin ? '' : 'w', wh = homeWin ? 'w' : '';
-  return `<details class="game"><summary>
-    <div class="sc"><div class="${wh}" title="${esc(H.n)}"><span>${esc(H.ab)}</span><span>${g.hs}</span></div><div class="${wa}" title="${esc(Aw.n)}"><span>${esc(Aw.ab)}</span><span>${g.as}</span></div></div>
+  return `<details class="game" style="background-image:linear-gradient(90deg,${tcol(homeWin ? H.ab : Aw.ab)}2e 0%,transparent 60%)"><summary>
+    <div class="sc"><div class="${wh}" title="${esc(H.n)}"><span>${tbadge(H.ab)}</span><span>${g.hs}</span></div><div class="${wa}" title="${esc(Aw.n)}"><span>${tbadge(Aw.ab)}</span><span>${g.as}</span></div></div>
     <div class="sep"></div><div class="rt">${right}</div></summary>
     <div class="det">${lines}${qTable(g, H, Aw)}</div></details>`;
 }
